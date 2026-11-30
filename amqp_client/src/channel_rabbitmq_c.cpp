@@ -211,7 +211,7 @@ bool Channel::basic_publish(
     amqp_cstring_bytes(routing_key.c_str()),
     mandatory, immediate,
     nullptr,
-    amqp_cstring_bytes(body.c_str()));
+    amqp_bytes_t{body.size(), const_cast<void *>(static_cast<const void *>(body.data()))});
 
   if (rc != AMQP_STATUS_OK) {
     AMQPError::from_message(amqp_error_string2(rc), error);
