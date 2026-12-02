@@ -26,11 +26,12 @@ namespace amqp_client
 namespace rabbitmq_c
 {
 
-// ---------------------------------------------------------------------------
-// Helper: check an amqp_rpc_reply_t, populating error if non-null.
-// Returns true on success, false on error.
-// ---------------------------------------------------------------------------
-static bool check_reply(
+namespace
+{
+
+/// Check an \c amqp_rpc_reply_t and populate \p error when non-null.
+/// \return true on success, false on error.
+bool _check_rpc_reply(
   const amqp_rpc_reply_t & reply,
   AMQPError * error)
 {
@@ -39,85 +40,7 @@ static bool check_reply(
   return !AMQPError::from_amqp_rpc_reply(&reply, target);
 }
 
-// ===========================================================================
-// Connection
-// ===========================================================================
-
-Connection::Connection(
-  const amqp_connection_state_t connection,
-  const std::shared_ptr<RabbitmqCInterface> & rabbitmq_c_interface
-)
-: amqp_client::Connection(),
-  connection_(connection),
-  rabbitmq_c_interface_(rabbitmq_c_interface),
-  last_channel_id_(0)
-{
-}
-
-Connection::~Connection()
-{
-  if (connection_ != nullptr) {
-    amqp_destroy_connection(connection_);
-  }
-}
-
-std::shared_ptr<amqp_client::Channel> Connection::channel(
-  const uint16_t * channel_number,
-  AMQPError * error
-)
-{
-  if (connection_ == nullptr) {
-    AMQPError::from_message("Error creating channel: connection is null", error);
-    return nullptr;
-  }
-
-  amqp_channel_t channel_id;
-  if (channel_number == nullptr) {
-    channel_id = _next_channel_id();
-  } else {
-    channel_id = static_cast<amqp_channel_t>(*channel_number);
-  }
-
-  amqp_channel_open(connection_, channel_id);
-  amqp_rpc_reply_t reply = amqp_get_rpc_reply(connection_);
-  if (!check_reply(reply, error)) {
-    return nullptr;
-  }
-
-  channel_ids_.emplace(channel_id);
-  if (channel_number == nullptr) {
-    last_channel_id_ = channel_id;
-  }
-
-  return std::make_shared<rabbitmq_c::Channel>(
-    connection_, channel_id, rabbitmq_c_interface_);
-}
-
-bool Connection::close(
-  AMQPError * error
-)
-{
-  if (connection_ == nullptr) {
-    AMQPError::from_message("Error closing connection: connection is null", error);
-    return false;
-  }
-
-  amqp_rpc_reply_t reply = amqp_connection_close(connection_, AMQP_REPLY_SUCCESS);
-  return check_reply(reply, error);
-}
-
-amqp_channel_t Connection::_next_channel_id()
-{
-  amqp_channel_t id = last_channel_id_ + 1;
-  while (channel_ids_.find(id) != channel_ids_.end()) {
-    id += 1;
-  }
-  return id;
-}
-
-// ===========================================================================
-// Channel
-// ===========================================================================
+}  // namespace
 
 Channel::Channel(
   amqp_connection_state_t connection,
@@ -151,7 +74,7 @@ bool Channel::exchange_declare(
     passive, durable, auto_delete, internal,
     amqp_empty_table);
   amqp_rpc_reply_t reply = amqp_get_rpc_reply(connection_);
-  return check_reply(reply, error);
+  return _check_rpc_reply(reply, error);
 }
 
 std::string Channel::queue_declare(
@@ -170,7 +93,7 @@ std::string Channel::queue_declare(
     amqp_empty_table);
 
   amqp_rpc_reply_t reply = amqp_get_rpc_reply(connection_);
-  if (!check_reply(reply, error) || result == nullptr) {
+  if (!_check_rpc_reply(reply, error) || result == nullptr) {
     return "";
   }
 
@@ -193,7 +116,7 @@ bool Channel::queue_bind(
     amqp_cstring_bytes(routing_key.c_str()),
     amqp_empty_table);
   amqp_rpc_reply_t reply = amqp_get_rpc_reply(connection_);
-  return check_reply(reply, error);
+  return _check_rpc_reply(reply, error);
 }
 
 bool Channel::basic_publish(
@@ -211,7 +134,7 @@ bool Channel::basic_publish(
     amqp_cstring_bytes(routing_key.c_str()),
     mandatory, immediate,
     nullptr,
-    amqp_cstring_bytes(body.c_str()));
+    amqp_bytes_t{body.size(), const_cast<void *>(static_cast<const void *>(body.data()))});
 
   if (rc != AMQP_STATUS_OK) {
     AMQPError::from_message(amqp_error_string2(rc), error);
@@ -240,7 +163,7 @@ std::string Channel::basic_consume(
     amqp_empty_table);
 
   amqp_rpc_reply_t reply = amqp_get_rpc_reply(connection_);
-  if (!check_reply(reply, error) || result == nullptr) {
+  if (!_check_rpc_reply(reply, error) || result == nullptr) {
     return "";
   }
 
@@ -312,7 +235,7 @@ bool Channel::close(
 {
   amqp_channel_close(connection_, channel_id_, AMQP_REPLY_SUCCESS);
   amqp_rpc_reply_t reply = amqp_get_rpc_reply(connection_);
-  return check_reply(reply, error);
+  return _check_rpc_reply(reply, error);
 }
 
 }  // namespace rabbitmq_c

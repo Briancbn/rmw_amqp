@@ -24,6 +24,7 @@ find_rabbitmq_c()
 add_library(${PROJECT_NAME} SHARED
   src/amqp_error.cpp
   src/channel_rabbitmq_c.cpp
+  src/connection_rabbitmq_c.cpp
   src/connection_info.cpp
   src/default_log_handler.cpp
   src/log.cpp
